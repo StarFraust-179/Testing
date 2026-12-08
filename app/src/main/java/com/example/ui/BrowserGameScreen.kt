@@ -2,10 +2,12 @@ package com.example.ui
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.http.SslError
 import android.os.Build
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -33,6 +35,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,11 +49,14 @@ import com.example.share.ShareAndEcosystemHelper
 import com.example.ui.components.ArcadeHubContent
 import com.example.ui.components.BrowserOmniboxBar
 import com.example.ui.components.BrowserTabsSheet
+import com.example.ui.components.CarefulWatchViewportStrip
 import com.example.ui.components.CoPlayerControlDock
 import com.example.ui.components.DiagnosticsSheet
 import com.example.ui.components.NeoCoreEcosystemSheet
 import com.example.ui.components.PlaybooksSheet
-import com.example.ui.components.ProfileDialog
+import com.example.ui.components.SafeWatchQuickSheetDialog
+import com.example.ui.components.SettingsSheet
+import com.example.ui.components.SiteCautionDialog
 import com.example.ui.components.TeachModeDrawerPanel
 import com.example.ui.components.UnderCodeScanSheet
 import com.example.ui.components.VisionOverlayCanvas
@@ -81,23 +87,36 @@ fun BrowserGameScreen(
     val isAutoLearning by viewModel.isAutoLearning.collectAsStateWithLifecycle()
     val ecosystemState by viewModel.ecosystemPlaybooksState.collectAsStateWithLifecycle()
     val learningMemoriesState by viewModel.learningMemoriesState.collectAsStateWithLifecycle()
-    val ollamaConfig by viewModel.ollamaConfig.collectAsStateWithLifecycle()
-    val availableOllamaModels by viewModel.availableOllamaModels.collectAsStateWithLifecycle()
-    val isFetchingOllamaModels by viewModel.isFetchingOllamaModels.collectAsStateWithLifecycle()
+    val aiRouterConfig by viewModel.aiRouterConfig.collectAsStateWithLifecycle()
+    val availableRouterModels by viewModel.availableRouterModels.collectAsStateWithLifecycle()
+    val isFetchingRouterModels by viewModel.isFetchingRouterModels.collectAsStateWithLifecycle()
     val pilotHandle by viewModel.pilotHandle.collectAsStateWithLifecycle()
+    val safeWatchSitesState by viewModel.safeWatchSitesState.collectAsStateWithLifecycle()
+    val pendingSiteCaution by viewModel.pendingSiteCaution.collectAsStateWithLifecycle()
+    val iosPortState by viewModel.iosPortState.collectAsStateWithLifecycle()
 
     val playbooks = (playbooksState as? DataUiState.Success)?.data.orEmpty()
     val bookmarks = (bookmarksState as? DataUiState.Success)?.data.orEmpty()
     val activeRules = (rulesState as? DataUiState.Success)?.data.orEmpty()
     val learningMemories = (learningMemoriesState as? DataUiState.Success)?.data.orEmpty()
+    val safeWatchSites = (safeWatchSitesState as? DataUiState.Success)?.data.orEmpty()
     val activePlaybook = playbooks.firstOrNull { it.id == state.selectedPlaybookId }
+    val activeSafeWatch = remember(state.activeTab.url, safeWatchSites) {
+        PrivacySecurityShield.findMatchingSafeWatchSite(state.activeTab.url, safeWatchSites)
+    }
+
+    val latestPrivacyConfig by rememberUpdatedState(privacyConfig)
+    val latestSafeWatchSites by rememberUpdatedState(safeWatchSites)
+    val latestPageUrl by rememberUpdatedState(state.activeTab.url)
 
     var showPlaybooksSheet by remember { mutableStateOf(false) }
     var showTabsSheet by remember { mutableStateOf(false) }
-    var showProfileDialog by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var settingsInitialTab by remember { mutableStateOf(0) }
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
     var diagnosticsInitialTab by remember { mutableStateOf(0) }
     var showNeoCoreSheet by remember { mutableStateOf(false) }
+    var showSafeWatchQuickDialog by remember { mutableStateOf(false) }
 
     val isHomePage = state.activeTab.url == HOME_TAB_URL
 
@@ -139,6 +158,7 @@ fun BrowserGameScreen(
             canGoForward = state.canGoForward,
             isHomePage = isHomePage,
             healthStatus = diagnosticsReport.overallStatus,
+            activeSafeWatchSite = activeSafeWatch,
             onAddressChange = viewModel::updateAddressInput,
             onSubmitUrl = viewModel::navigateToInputUrl,
             onGoBack = { viewModel.webViewController.goBack() },
@@ -149,14 +169,26 @@ fun BrowserGameScreen(
             },
             onOpenTabs = { showTabsSheet = true },
             onBookmarkPage = viewModel::bookmarkCurrentPage,
+            onOpenSafeWatchForPage = { showSafeWatchQuickDialog = true },
             onOpenNeoCore = { showNeoCoreSheet = true },
             onOpenDiagnostics = {
                 diagnosticsInitialTab = 0
                 showDiagnosticsSheet = true
                 viewModel.runFullDiagnostics(includeAiPing = true)
             },
-            onOpenProfile = { showProfileDialog = true }
+            onOpenSettings = {
+                settingsInitialTab = 0
+                showSettingsSheet = true
+            }
         )
+
+        if (!isHomePage) {
+            CarefulWatchViewportStrip(
+                activeUrl = state.activeTab.url,
+                activeWatch = activeSafeWatch,
+                onOpenQuickWatchDialog = { showSafeWatchQuickDialog = true }
+            )
+        }
 
         // Main Browser Viewport + Overlayer HUD
         Box(
@@ -170,6 +202,7 @@ fun BrowserGameScreen(
                     playbooks = playbooks,
                     privacy = privacyConfig,
                     performance = performanceTelemetry,
+                    aiRouterConfig = aiRouterConfig,
                     memoryCount = learningMemories.size,
                     onOpenGame = viewModel::openBuiltInGame,
                     onOpenUrl = { url, title -> viewModel.loadUrlInActiveTab(url, titleHint = title) },
@@ -186,6 +219,14 @@ fun BrowserGameScreen(
                     onOpenAiMemory = {
                         diagnosticsInitialTab = 3
                         showDiagnosticsSheet = true
+                    },
+                    onOpenAiAgentSettings = {
+                        settingsInitialTab = 0
+                        showSettingsSheet = true
+                    },
+                    onOpenIphonePort = {
+                        settingsInitialTab = 2
+                        showSettingsSheet = true
                     }
                 )
             } else {
@@ -232,7 +273,12 @@ fun BrowserGameScreen(
                                         request: WebResourceRequest?
                                     ): WebResourceResponse? {
                                         val reqUrl = request?.url?.toString()
-                                        val blockedHost = PrivacySecurityShield.shouldBlockRequest(reqUrl, privacyConfig)
+                                        val blockedHost = PrivacySecurityShield.shouldBlockRequest(
+                                            url = reqUrl,
+                                            config = latestPrivacyConfig,
+                                            pageUrl = latestPageUrl,
+                                            safeWatchList = latestSafeWatchSites
+                                        )
                                         if (blockedHost != null) {
                                             viewModel.recordTrackerBlocked(blockedHost)
                                             return PrivacySecurityShield.emptyBlockedResponse()
@@ -248,12 +294,28 @@ fun BrowserGameScreen(
                                         if (!PrivacySecurityShield.isSafeNavigationScheme(target)) {
                                             return true
                                         }
-                                        val upgraded = PrivacySecurityShield.enforceHttpsIfNeeded(target, privacyConfig)
+                                        if (viewModel.evaluateRedirectNavigation(target)) {
+                                            return true
+                                        }
+                                        val upgraded = PrivacySecurityShield.enforceHttpsIfNeeded(
+                                            url = target,
+                                            config = latestPrivacyConfig,
+                                            safeWatchList = latestSafeWatchSites
+                                        )
                                         if (upgraded != target) {
                                             view?.loadUrl(upgraded)
                                             return true
                                         }
                                         return false
+                                    }
+
+                                    override fun onReceivedSslError(
+                                        view: WebView?,
+                                        handler: SslErrorHandler?,
+                                        error: SslError?
+                                    ) {
+                                        handler?.cancel()
+                                        viewModel.onSslBlocked(error?.url ?: latestPageUrl)
                                     }
 
                                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -465,7 +527,11 @@ fun BrowserGameScreen(
             onImportEcosystemEntry = viewModel::importEcosystemPlaybook,
             onUpvoteEcosystemEntry = viewModel::upvoteEcosystemPlaybook,
             onDeleteEcosystemEntry = viewModel::deleteEcosystemPlaybook,
-            onImportFriendCode = viewModel::importFriendShareCode
+            onImportFriendCode = viewModel::importFriendShareCode,
+            onOpenIphonePort = {
+                settingsInitialTab = 2
+                showSettingsSheet = true
+            }
         )
     }
 
@@ -475,14 +541,15 @@ fun BrowserGameScreen(
             report = diagnosticsReport,
             performance = performanceTelemetry,
             privacy = privacyConfig,
+            safeWatchSites = safeWatchSites,
             aiPatchState = aiPatchState,
             learningMemoriesState = learningMemoriesState,
             activeGameTitle = state.activeTab.title,
             activeGameUrl = state.activeTab.url,
             isAutoLearning = isAutoLearning,
-            ollamaConfig = ollamaConfig,
-            availableOllamaModels = availableOllamaModels,
-            isFetchingOllamaModels = isFetchingOllamaModels,
+            aiRouterConfig = aiRouterConfig,
+            availableRouterModels = availableRouterModels,
+            isFetchingRouterModels = isFetchingRouterModels,
             initialTab = diagnosticsInitialTab,
             onDismiss = { showDiagnosticsSheet = false },
             onRunFullCheck = { viewModel.runFullDiagnostics(includeAiPing = true) },
@@ -493,13 +560,17 @@ fun BrowserGameScreen(
             onToggleOverdrive = viewModel::setOverdrivePerformance,
             onToggleAutoLearn = viewModel::toggleAutoLearn,
             onTriggerAutoUpgrade = { viewModel.triggerAutoLearnAndUpgrade(autoTriggered = false) },
-            onSaveOllamaConfig = viewModel::updateOllamaConfig,
-            onRefreshOllamaModels = viewModel::refreshOllamaModels,
+            onLoadProviderDraft = viewModel::loadProviderDraft,
+            onSaveRouterConfig = viewModel::updateAiRouterConfig,
+            onRefreshRouterModels = viewModel::refreshRouterModels,
             onAnalyzeErrorsForPatch = viewModel::analyzeErrorsAndGeneratePatch,
             onApplyAiPatch = viewModel::applyAiPatch,
             onDismissAiPatch = viewModel::dismissAiPatch,
             onUpdatePrivacy = viewModel::updatePrivacyConfig,
             onWipeBrowserFootprint = viewModel::wipeBrowserFootprint,
+            onAddSafeWatchSite = viewModel::addWebsiteToSafeWatchList,
+            onToggleSafeWatchSite = viewModel::toggleSafeWatchCarefulMode,
+            onDeleteSafeWatchSite = viewModel::removeSiteFromSafeWatchList,
             onAddManualMemory = { type, insight, globalScope ->
                 viewModel.addManualLearningMemory(type, insight, globalScope)
             },
@@ -509,14 +580,72 @@ fun BrowserGameScreen(
         )
     }
 
-    // Sovereign Pilot Profile Dialog
-    if (showProfileDialog) {
-        ProfileDialog(
+    // Settings -> AI Agent Engine, System & Apple iPhone Port Sheet
+    if (showSettingsSheet) {
+        SettingsSheet(
+            aiRouterConfig = aiRouterConfig,
+            availableModels = availableRouterModels,
+            isFetchingModels = isFetchingRouterModels,
             pilotHandle = pilotHandle,
-            onDismiss = { showProfileDialog = false },
-            onSaveHandle = { updated ->
-                viewModel.updatePilotHandle(updated)
-                showProfileDialog = false
+            performance = performanceTelemetry,
+            privacy = privacyConfig,
+            autoHealEnabled = diagnosticsReport.autoHealEnabled,
+            iosPortState = iosPortState,
+            playbookCount = playbooks.size,
+            bookmarkCount = bookmarks.size,
+            safeWatchCount = safeWatchSites.size,
+            memoryCount = learningMemories.size,
+            initialTab = settingsInitialTab,
+            onDismiss = { showSettingsSheet = false },
+            onLoadProviderDraft = viewModel::loadProviderDraft,
+            onSaveRouterConfig = viewModel::updateAiRouterConfig,
+            onRefreshModels = viewModel::refreshRouterModels,
+            onSavePilotHandle = { updated -> viewModel.updatePilotHandle(updated) },
+            onToggleOverdrive = viewModel::setOverdrivePerformance,
+            onToggleAutoLearn = viewModel::toggleAutoLearn,
+            onToggleAutoHeal = viewModel::toggleAutoHeal,
+            onOpenDiagnosticsCenter = { tabIdx ->
+                diagnosticsInitialTab = tabIdx
+                showDiagnosticsSheet = true
+            },
+            onConvertForIphone = { target, includeKeys ->
+                viewModel.convertAppToAppleIphone(context, target, includeKeys)
+            },
+            onClearIosPort = viewModel::clearIosPortState
+        )
+    }
+
+    // Website Caution Gate -> Add to It's OK List & Go On (Careful Watch)
+    pendingSiteCaution?.let { caution ->
+        SiteCautionDialog(
+            caution = caution,
+            onStaySafe = viewModel::dismissPendingSiteCaution,
+            onApproveAndProceed = { carefulWatch, note ->
+                viewModel.approvePendingSiteAndProceed(
+                    carefulWatchEnabled = carefulWatch,
+                    note = note
+                )
+            }
+        )
+    }
+
+    // Quick It's OK List / Careful Watch Manager Dialog for Active Website
+    if (showSafeWatchQuickDialog) {
+        SafeWatchQuickSheetDialog(
+            currentUrl = state.activeTab.url,
+            existingEntry = activeSafeWatch,
+            onDismiss = { showSafeWatchQuickDialog = false },
+            onAddOrUpdate = { carefulWatch, note ->
+                viewModel.addWebsiteToSafeWatchList(
+                    urlOrDomain = state.activeTab.url,
+                    carefulWatchEnabled = carefulWatch,
+                    note = note
+                )
+            },
+            onRemove = viewModel::removeSiteFromSafeWatchList,
+            onOpenPrivacyManager = {
+                diagnosticsInitialTab = 2
+                showDiagnosticsSheet = true
             }
         )
     }

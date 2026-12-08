@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -18,8 +19,10 @@ import com.example.diagnostics.DiagnosticsEngine
 import com.example.diagnostics.DiagnosticsReport
 import com.example.diagnostics.HealthStatus
 import com.example.diagnostics.ProbeResult
+import com.example.model.AiAgentProvider
 import com.example.model.AiLearningMemory
 import com.example.model.AiPatchProposal
+import com.example.model.AiRouterConfig
 import com.example.model.AutoPilotSpeed
 import com.example.model.AutoPilotStepDecision
 import com.example.model.BrowserTab
@@ -28,20 +31,26 @@ import com.example.model.EcosystemPlaybook
 import com.example.model.GameBookmark
 import com.example.model.LearningMemoryDraft
 import com.example.model.LearningMemoryType
-import com.example.model.OllamaConfig
 import com.example.model.OverlayerMode
+import com.example.model.PendingSiteCaution
 import com.example.model.PerformanceTelemetry
 import com.example.model.Playbook
 import com.example.model.PlaybookRule
 import com.example.model.PlaybookSourceMode
 import com.example.model.PrivacySecurityConfig
 import com.example.model.RuleActionType
+import com.example.model.SafeWatchSite
 import com.example.model.UnderCodeScanResult
 import com.example.model.VisionActionPulse
 import com.example.model.VisionBox
 import com.example.security.PrivacySecurityShield
+import com.example.share.IosConversionSnapshot
+import com.example.share.IosExportTarget
+import com.example.share.IosGeneratedBundle
+import com.example.share.IosPortConverter
 import com.example.share.ShareAndEcosystemHelper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -58,6 +67,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -84,6 +94,13 @@ sealed interface AiPatchUiState {
     data object Analyzing : AiPatchUiState
     data class Ready(val proposal: AiPatchProposal) : AiPatchUiState
     data class Error(val message: String) : AiPatchUiState
+}
+
+sealed interface IosPortUiState {
+    data object Idle : IosPortUiState
+    data object Converting : IosPortUiState
+    data class Ready(val bundle: IosGeneratedBundle) : IosPortUiState
+    data class Error(val message: String) : IosPortUiState
 }
 
 data class BrowserOverlayerState(
@@ -162,11 +179,11 @@ class GamePilotViewModel(
 
     val pilotHandle: StateFlow<String> = profileStore.pilotHandle
 
-    val ollamaConfig: StateFlow<OllamaConfig> = aiEngine.config
-    val availableOllamaModels: StateFlow<List<String>> = aiEngine.installedModels
+    val aiRouterConfig: StateFlow<AiRouterConfig> = aiEngine.config
+    val availableRouterModels: StateFlow<List<String>> = aiEngine.discoveredModels
 
-    private val _isFetchingOllamaModels = MutableStateFlow(false)
-    val isFetchingOllamaModels: StateFlow<Boolean> = _isFetchingOllamaModels.asStateFlow()
+    private val _isFetchingRouterModels = MutableStateFlow(false)
+    val isFetchingRouterModels: StateFlow<Boolean> = _isFetchingRouterModels.asStateFlow()
 
     private val _selectedPlaybookIdFlow = MutableStateFlow<String?>(null)
 
@@ -249,6 +266,25 @@ class GamePilotViewModel(
             initialValue = DataUiState.Loading
         )
 
+    val safeWatchSitesState: StateFlow<DataUiState<List<SafeWatchSite>>> = repository.observeSafeWatchSites(currentUserId)
+        .map<List<SafeWatchSite>, DataUiState<List<SafeWatchSite>>> { DataUiState.Success(it) }
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing It's OK List", error)
+            emit(DataUiState.Error(error.message ?: "Failed to load It's OK List"))
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = DataUiState.Loading
+        )
+
+    private val _pendingSiteCaution = MutableStateFlow<PendingSiteCaution?>(null)
+    val pendingSiteCaution: StateFlow<PendingSiteCaution?> = _pendingSiteCaution.asStateFlow()
+
+    private val _iosPortState = MutableStateFlow<IosPortUiState>(IosPortUiState.Idle)
+    val iosPortState: StateFlow<IosPortUiState> = _iosPortState.asStateFlow()
+
     init {
         viewModelScope.launch {
             combine(playbooksState, bookmarksState) { pbs, bms -> pbs to bms }
@@ -292,8 +328,16 @@ class GamePilotViewModel(
             trimmed.startsWith("http://") ||
                 trimmed.startsWith("https://") ||
                 trimmed.startsWith("file:///") -> {
-                val normalized = PrivacySecurityShield.enforceHttpsIfNeeded(trimmed, _privacyConfig.value)
-                loadUrlInActiveTab(normalized, titleHint = trimmed)
+                val safeList = currentSafeWatchList()
+                val rawTarget = if (trimmed.startsWith("http://", ignoreCase = true) &&
+                    PrivacySecurityShield.findMatchingSafeWatchSite(trimmed, safeList) == null
+                ) {
+                    // Preserve explicit http:// so Caution Gate offers Add to It's OK List & Go On (Careful Watch)
+                    trimmed
+                } else {
+                    PrivacySecurityShield.enforceHttpsIfNeeded(trimmed, _privacyConfig.value, safeList)
+                }
+                loadUrlInActiveTab(rawTarget, titleHint = trimmed)
             }
             trimmed.contains(".") && !trimmed.contains(" ") -> {
                 loadUrlInActiveTab("https://$trimmed", titleHint = trimmed)
@@ -314,8 +358,25 @@ class GamePilotViewModel(
         loadUrlInActiveTab(game.assetUrl, titleHint = game.title, isBuiltIn = true)
     }
 
-    fun loadUrlInActiveTab(url: String, titleHint: String? = null, isBuiltIn: Boolean = url.startsWith("file:///")) {
+    fun loadUrlInActiveTab(
+        url: String,
+        titleHint: String? = null,
+        isBuiltIn: Boolean = url.startsWith("file:///"),
+        bypassCautionCheck: Boolean = false
+    ) {
+        if (!bypassCautionCheck && url != HOME_TAB_URL && !url.startsWith("file:///")) {
+            val caution = PrivacySecurityShield.evaluateNavigationCaution(
+                url = url,
+                config = _privacyConfig.value,
+                safeWatchList = currentSafeWatchList()
+            )
+            if (caution != null) {
+                _pendingSiteCaution.value = caution
+                return
+            }
+        }
         stopAutoPilot()
+        val matchedWatch = PrivacySecurityShield.findMatchingSafeWatchSite(url, currentSafeWatchList())
         _uiState.update { state ->
             val updatedTabs = state.tabs.toMutableList()
             val current = updatedTabs[state.activeTabIndex]
@@ -330,10 +391,11 @@ class GamePilotViewModel(
                 visionBoxes = emptyList(),
                 lastActionPulse = null,
                 autoPilotError = null,
-                coPlayerThought = if (url == HOME_TAB_URL) {
-                    "Pick a built-in arcade title or enter any game website URL."
-                } else {
-                    "Loaded ${titleHint ?: url}. Scan Under-Code or Teach Co-Player!"
+                coPlayerThought = when {
+                    url == HOME_TAB_URL -> "Pick a built-in arcade title or enter any game website URL."
+                    matchedWatch?.carefulWatchEnabled == true ->
+                        "Careful Watch active on ${matchedWatch.host} — 3rd-party trackers blocked."
+                    else -> "Loaded ${titleHint ?: url}. Scan Under-Code or Teach Co-Player!"
                 }
             )
         }
@@ -342,6 +404,19 @@ class GamePilotViewModel(
         }
         autoMatchPlaybookForUrl(url)
     }
+
+    fun evaluateRedirectNavigation(url: String): Boolean {
+        val caution = PrivacySecurityShield.evaluateNavigationCaution(
+            url = url,
+            config = _privacyConfig.value,
+            safeWatchList = currentSafeWatchList()
+        ) ?: return false
+        _pendingSiteCaution.value = caution
+        return true
+    }
+
+    private fun currentSafeWatchList(): List<SafeWatchSite> =
+        (safeWatchSitesState.value as? DataUiState.Success)?.data.orEmpty()
 
     fun switchTab(index: Int) {
         stopAutoPilot()
@@ -462,9 +537,34 @@ class GamePilotViewModel(
                 subsystem = DiagnosticSubsystem.WEBVIEW,
                 message = "WebView error on $failingUrl: $summary"
             )
-            _uiState.update {
-                it.copy(statusBanner = "Web page issue: $summary (Open Health icon to Self-Heal)")
+            val host = PrivacySecurityShield.extractHost(failingUrl)
+            if (failingUrl.startsWith("https://", ignoreCase = true) &&
+                host.isNotBlank() &&
+                PrivacySecurityShield.findMatchingSafeWatchSite(host, currentSafeWatchList()) == null
+            ) {
+                _pendingSiteCaution.value = PendingSiteCaution(
+                    url = failingUrl.replaceFirst("https://", "http://", ignoreCase = true),
+                    host = host,
+                    reason = "HTTPS connection issue ($summary). Add $host to It's OK List to try unencrypted HTTP under Careful Watch?",
+                    isHttpDowngrade = true
+                )
+            } else {
+                _uiState.update {
+                    it.copy(statusBanner = "Web page issue: $summary (Open Health icon to Self-Heal)")
+                }
             }
+        }
+    }
+
+    fun onSslBlocked(failingUrl: String) {
+        val host = PrivacySecurityShield.extractHost(failingUrl).ifBlank { "this site" }
+        logDiagnosticEvent(
+            severity = DiagnosticSeverity.ERROR,
+            subsystem = DiagnosticSubsystem.WEBVIEW,
+            message = "Blocked invalid SSL certificate on $host (strict security enforced)"
+        )
+        _uiState.update {
+            it.copy(statusBanner = "Security Shield: Blocked untrusted SSL certificate on $host.")
         }
     }
 
@@ -557,47 +657,76 @@ class GamePilotViewModel(
         _performanceTelemetry.update { it.copy(autoLearnEnabled = enabled) }
     }
 
-    fun updateOllamaConfig(baseUrl: String, primaryModel: String, fastModel: String) {
+    fun loadProviderDraft(provider: AiAgentProvider): AiRouterConfig =
+        aiEngine.loadProfileForProvider(provider)
+
+    fun selectAiProvider(provider: AiAgentProvider) {
+        val updated = aiEngine.selectProvider(provider)
+        logDiagnosticEvent(
+            severity = DiagnosticSeverity.INFO,
+            subsystem = DiagnosticSubsystem.AI_LOGIC,
+            message = "Switched AI Agent Engine to ${updated.provider.displayName} (${updated.primaryModel})"
+        )
+        _uiState.update {
+            it.copy(statusBanner = "AI Engine: ${updated.provider.displayName} (${updated.primaryModel})")
+        }
+        runFullDiagnostics(includeAiPing = updated.provider != AiAgentProvider.LOCAL_AUTONOMOUS)
+    }
+
+    fun updateAiRouterConfig(
+        provider: AiAgentProvider,
+        baseUrl: String,
+        primaryModel: String,
+        fastModel: String,
+        fallbackTextModel: String,
+        apiKey: String,
+        autoFallbackToLocalEngine: Boolean
+    ) {
         val updated = aiEngine.updateConfig(
+            provider = provider,
             baseUrl = baseUrl,
             primaryModel = primaryModel,
-            fastModel = fastModel
+            fastModel = fastModel,
+            fallbackTextModel = fallbackTextModel,
+            apiKey = apiKey,
+            autoFallbackToLocalEngine = autoFallbackToLocalEngine
         )
         logDiagnosticEvent(
             severity = DiagnosticSeverity.INFO,
             subsystem = DiagnosticSubsystem.AI_LOGIC,
-            message = "Updated Ollama Local config: ${updated.baseUrl} (${updated.primaryModel} / ${updated.fastModel})"
+            message = "Saved ${updated.provider.displayName}: ${updated.primaryModel} @ ${updated.baseUrl}"
         )
         _uiState.update {
-            it.copy(statusBanner = "Ollama Local saved: ${updated.primaryModel} @ ${updated.baseUrl}")
+            it.copy(statusBanner = "AI Agent Engine saved: ${updated.provider.shortLabel} • ${updated.primaryModel}")
         }
         runFullDiagnostics(includeAiPing = true)
     }
 
-    fun refreshOllamaModels() {
-        if (_isFetchingOllamaModels.value) return
+    fun refreshRouterModels(draftConfig: AiRouterConfig? = null) {
+        if (_isFetchingRouterModels.value) return
         viewModelScope.launch {
-            _isFetchingOllamaModels.value = true
+            _isFetchingRouterModels.value = true
             try {
-                aiEngine.fetchInstalledModels()
+                val cfg = draftConfig ?: aiEngine.config.value
+                aiEngine.fetchAvailableModels(cfg)
                     .onSuccess { models ->
                         _uiState.update {
                             it.copy(
                                 statusBanner = if (models.isEmpty()) {
-                                    "Ollama connected, but 0 models pulled yet."
+                                    "${cfg.provider.shortLabel} connected, 0 models listed."
                                 } else {
-                                    "Found ${models.size} Ollama models: ${models.take(3).joinToString()}"
+                                    "${cfg.provider.shortLabel}: ${models.size} models ready (${models.take(2).joinToString()})"
                                 }
                             )
                         }
                     }
                     .onFailure { err ->
                         _uiState.update {
-                            it.copy(statusBanner = "Ollama scan failed: ${err.localizedMessage ?: "Unreachable"}")
+                            it.copy(statusBanner = "${cfg.provider.shortLabel} model scan failed: ${err.localizedMessage ?: "Unreachable"}")
                         }
                     }
             } finally {
-                _isFetchingOllamaModels.value = false
+                _isFetchingRouterModels.value = false
             }
         }
     }
@@ -612,6 +741,129 @@ class GamePilotViewModel(
                 blockedTrackersCount = cfg.blockedTrackersCount + 1,
                 lastBlockedHost = host
             )
+        }
+        val activeUrl = _uiState.value.activeTab.url
+        val matchedWatch = PrivacySecurityShield.findMatchingSafeWatchSite(activeUrl, currentSafeWatchList())
+        if (matchedWatch != null && matchedWatch.carefulWatchEnabled) {
+            viewModelScope.launch {
+                repository.incrementWatchBlockedCount(currentUserId, matchedWatch.host)
+            }
+        }
+    }
+
+    fun approvePendingSiteAndProceed(
+        carefulWatchEnabled: Boolean = true,
+        note: String = ""
+    ) {
+        val caution = _pendingSiteCaution.value ?: return
+        _pendingSiteCaution.value = null
+        val existing = currentSafeWatchList().firstOrNull {
+            PrivacySecurityShield.extractHost(it.host) == caution.host
+        }
+        val cleanNote = note.trim().take(180).ifBlank {
+            if (carefulWatchEnabled) "It's OK List • Careful Watch active" else "It's OK List • Watch relaxed"
+        }
+        val entry = SafeWatchSite(
+            id = existing?.id.orEmpty(),
+            userId = currentUserId,
+            host = caution.host,
+            sampleUrl = caution.url,
+            carefulWatchEnabled = carefulWatchEnabled,
+            reasonNote = cleanNote,
+            blockedThirdPartyCount = existing?.blockedThirdPartyCount ?: 0L,
+            createdAtMs = existing?.createdAtMs ?: System.currentTimeMillis(),
+            updatedAtMs = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            repository.upsertSafeWatchSite(currentUserId, entry)
+        }
+        logDiagnosticEvent(
+            severity = DiagnosticSeverity.INFO,
+            subsystem = DiagnosticSubsystem.WEBVIEW,
+            message = "It's OK List: Approved ${caution.host} (Careful Watch=${if (carefulWatchEnabled) "ON" else "OFF"})"
+        )
+        _uiState.update {
+            it.copy(
+                statusBanner = "Going on to ${caution.host} — ${if (carefulWatchEnabled) "Careful Watch ON" else "Watch OFF"}"
+            )
+        }
+        loadUrlInActiveTab(
+            url = caution.url,
+            titleHint = caution.host,
+            bypassCautionCheck = true
+        )
+    }
+
+    fun dismissPendingSiteCaution() {
+        _pendingSiteCaution.value = null
+        _uiState.update { it.copy(statusBanner = "Stayed safe — navigation paused.") }
+    }
+
+    fun addWebsiteToSafeWatchList(
+        urlOrDomain: String,
+        carefulWatchEnabled: Boolean = true,
+        note: String = ""
+    ) {
+        val host = PrivacySecurityShield.extractHost(urlOrDomain)
+        if (host.isBlank()) {
+            _uiState.update { it.copy(statusBanner = "Enter a valid website domain (e.g. arcade-site.org)") }
+            return
+        }
+        val existing = currentSafeWatchList().firstOrNull {
+            PrivacySecurityShield.extractHost(it.host) == host
+        }
+        val sample = if (urlOrDomain.trim().startsWith("http://") || urlOrDomain.trim().startsWith("https://")) {
+            urlOrDomain.trim()
+        } else {
+            existing?.sampleUrl?.takeIf { it.isNotBlank() } ?: "https://$host"
+        }
+        val cleanNote = note.trim().take(180).ifBlank {
+            if (carefulWatchEnabled) "It's OK List • Careful Watch active" else "It's OK List • Watch relaxed"
+        }
+        val site = SafeWatchSite(
+            id = existing?.id.orEmpty(),
+            userId = currentUserId,
+            host = host,
+            sampleUrl = sample,
+            carefulWatchEnabled = carefulWatchEnabled,
+            reasonNote = cleanNote,
+            blockedThirdPartyCount = existing?.blockedThirdPartyCount ?: 0L,
+            createdAtMs = existing?.createdAtMs ?: System.currentTimeMillis(),
+            updatedAtMs = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            repository.upsertSafeWatchSite(currentUserId, site)
+        }
+        logDiagnosticEvent(
+            severity = DiagnosticSeverity.INFO,
+            subsystem = DiagnosticSubsystem.WEBVIEW,
+            message = "Added $host to It's OK List (Careful Watch=${if (carefulWatchEnabled) "ON" else "OFF"})"
+        )
+        _uiState.update {
+            it.copy(
+                statusBanner = "Added $host to It's OK List (${if (carefulWatchEnabled) "Careful Watch" else "Relaxed"})"
+            )
+        }
+    }
+
+    fun toggleSafeWatchCarefulMode(site: SafeWatchSite) {
+        if (site.id.isBlank()) return
+        val next = !site.carefulWatchEnabled
+        viewModelScope.launch {
+            repository.toggleCarefulWatch(currentUserId, site.id, next)
+        }
+        _uiState.update {
+            it.copy(statusBanner = "${site.host}: Careful Watch ${if (next) "ENABLED" else "PAUSED"}")
+        }
+    }
+
+    fun removeSiteFromSafeWatchList(site: SafeWatchSite) {
+        if (site.id.isBlank()) return
+        viewModelScope.launch {
+            repository.deleteSafeWatchSite(currentUserId, site.id)
+        }
+        _uiState.update {
+            it.copy(statusBanner = "Removed ${site.host} from It's OK List")
         }
     }
 
@@ -1055,10 +1307,14 @@ class GamePilotViewModel(
                 val cfg = aiEngine.config.value
                 ProbeResult(
                     id = "ai_logic",
-                    title = "Ollama Local AI Engine",
+                    title = "AI Agent Engine (${cfg.provider.shortLabel})",
                     subsystem = DiagnosticSubsystem.AI_LOGIC,
                     status = HealthStatus.HEALTHY,
-                    detail = "${cfg.baseUrl} (${cfg.primaryModel}) — tap Check to ping"
+                    detail = if (cfg.provider == AiAgentProvider.LOCAL_AUTONOMOUS) {
+                        "On-Device Autonomous active • 0ms offline"
+                    } else {
+                        "${cfg.baseUrl} (${cfg.primaryModel}) — configure in Settings -> AI Agent Engine"
+                    }
                 )
             }
 
@@ -1553,6 +1809,63 @@ class GamePilotViewModel(
                     _uiState.update { it.copy(statusBanner = "Friend import failed: ${err.localizedMessage}") }
                 }
         }
+    }
+
+    fun convertAppToAppleIphone(
+        context: Context,
+        target: IosExportTarget,
+        includeApiKeys: Boolean = false
+    ) {
+        if (_iosPortState.value is IosPortUiState.Converting) return
+        viewModelScope.launch {
+            _iosPortState.value = IosPortUiState.Converting
+            try {
+                val playbooks = (playbooksState.value as? DataUiState.Success)?.data.orEmpty()
+                val bookmarks = (bookmarksState.value as? DataUiState.Success)?.data.orEmpty()
+                val memories = (learningMemoriesState.value as? DataUiState.Success)?.data.orEmpty()
+                val safeWatch = (safeWatchSitesState.value as? DataUiState.Success)?.data.orEmpty()
+                val groupedRules = withContext(Dispatchers.IO) {
+                    repository.getRulesGroupedByPlaybook(currentUserId)
+                }
+                val snapshot = IosConversionSnapshot(
+                    pilotHandle = pilotHandle.value,
+                    aiRouterConfig = aiEngine.config.value,
+                    privacyConfig = _privacyConfig.value,
+                    playbooks = playbooks,
+                    rulesByPlaybookId = groupedRules,
+                    bookmarks = bookmarks,
+                    safeWatchSites = safeWatch,
+                    learningMemories = memories,
+                    includeApiKeys = includeApiKeys
+                )
+                val bundle = withContext(Dispatchers.IO) {
+                    IosPortConverter.generateBundle(context, snapshot, target)
+                }
+                _iosPortState.value = IosPortUiState.Ready(bundle)
+                logDiagnosticEvent(
+                    severity = DiagnosticSeverity.INFO,
+                    subsystem = DiagnosticSubsystem.LOCAL_VAULT,
+                    message = "Converted app for Apple iPhone (${bundle.fileName}, ${bundle.fileCount} files)"
+                )
+                _uiState.update {
+                    it.copy(statusBanner = "Apple iPhone port ready: ${bundle.fileName}")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.localizedMessage ?: "Failed to convert app for Apple iPhone."
+                _iosPortState.value = IosPortUiState.Error(msg)
+                logDiagnosticEvent(
+                    severity = DiagnosticSeverity.ERROR,
+                    subsystem = DiagnosticSubsystem.LOCAL_VAULT,
+                    message = "Apple iPhone export error: $msg"
+                )
+            }
+        }
+    }
+
+    fun clearIosPortState() {
+        _iosPortState.value = IosPortUiState.Idle
     }
 
     private fun recordExperience(entry: String) {

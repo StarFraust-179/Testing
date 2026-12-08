@@ -11,9 +11,10 @@ import androidx.room.RoomDatabase
         PlaybookRuleEntity::class,
         GameBookmarkEntity::class,
         EcosystemPlaybookEntity::class,
-        AiLearningMemoryEntity::class
+        AiLearningMemoryEntity::class,
+        SafeWatchSiteEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class NeoArcadeDatabase : RoomDatabase() {
@@ -22,6 +23,7 @@ abstract class NeoArcadeDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): GameBookmarkDao
     abstract fun ecosystemPlaybookDao(): EcosystemPlaybookDao
     abstract fun aiLearningMemoryDao(): AiLearningMemoryDao
+    abstract fun safeWatchSiteDao(): SafeWatchSiteDao
 
     companion object {
         @Volatile

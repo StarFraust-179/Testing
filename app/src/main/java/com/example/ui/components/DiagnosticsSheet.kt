@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Error
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +45,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -55,7 +58,6 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,12 +75,15 @@ import com.example.diagnostics.DiagnosticSeverity
 import com.example.diagnostics.DiagnosticsReport
 import com.example.diagnostics.HealthStatus
 import com.example.diagnostics.ProbeResult
+import com.example.model.AiAgentProvider
 import com.example.model.AiLearningMemory
 import com.example.model.AiPatchProposal
+import com.example.model.AiRouterConfig
 import com.example.model.LearningMemoryType
-import com.example.model.OllamaConfig
 import com.example.model.PerformanceTelemetry
 import com.example.model.PrivacySecurityConfig
+import com.example.model.SafeWatchSite
+import com.example.security.PrivacySecurityShield
 import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.CyberEmerald
 import com.example.ui.theme.ElectricCyan
@@ -93,14 +98,15 @@ fun DiagnosticsSheet(
     report: DiagnosticsReport,
     performance: PerformanceTelemetry,
     privacy: PrivacySecurityConfig,
+    safeWatchSites: List<SafeWatchSite>,
     aiPatchState: AiPatchUiState,
     learningMemoriesState: DataUiState<List<AiLearningMemory>>,
     activeGameTitle: String,
     activeGameUrl: String,
     isAutoLearning: Boolean,
-    ollamaConfig: OllamaConfig,
-    availableOllamaModels: List<String>,
-    isFetchingOllamaModels: Boolean,
+    aiRouterConfig: AiRouterConfig,
+    availableRouterModels: List<String>,
+    isFetchingRouterModels: Boolean,
     initialTab: Int = 0,
     onDismiss: () -> Unit,
     onRunFullCheck: () -> Unit,
@@ -111,13 +117,25 @@ fun DiagnosticsSheet(
     onToggleOverdrive: (Boolean) -> Unit,
     onToggleAutoLearn: (Boolean) -> Unit,
     onTriggerAutoUpgrade: () -> Unit,
-    onSaveOllamaConfig: (baseUrl: String, primaryModel: String, fastModel: String) -> Unit,
-    onRefreshOllamaModels: () -> Unit,
+    onLoadProviderDraft: (AiAgentProvider) -> AiRouterConfig,
+    onSaveRouterConfig: (
+        provider: AiAgentProvider,
+        baseUrl: String,
+        primaryModel: String,
+        fastModel: String,
+        fallbackTextModel: String,
+        apiKey: String,
+        autoFallbackToLocalEngine: Boolean
+    ) -> Unit,
+    onRefreshRouterModels: (AiRouterConfig) -> Unit,
     onAnalyzeErrorsForPatch: () -> Unit,
     onApplyAiPatch: (AiPatchProposal) -> Unit,
     onDismissAiPatch: () -> Unit,
     onUpdatePrivacy: ((PrivacySecurityConfig) -> PrivacySecurityConfig) -> Unit,
     onWipeBrowserFootprint: () -> Unit,
+    onAddSafeWatchSite: (String, Boolean, String) -> Unit,
+    onToggleSafeWatchSite: (SafeWatchSite) -> Unit,
+    onDeleteSafeWatchSite: (SafeWatchSite) -> Unit,
     onAddManualMemory: (LearningMemoryType, String, Boolean) -> Unit,
     onToggleMemoryPinned: (AiLearningMemory) -> Unit,
     onReinforceMemory: (AiLearningMemory) -> Unit,
@@ -236,9 +254,9 @@ fun DiagnosticsSheet(
                     report = report,
                     performance = performance,
                     isAutoLearning = isAutoLearning,
-                    ollamaConfig = ollamaConfig,
-                    availableOllamaModels = availableOllamaModels,
-                    isFetchingOllamaModels = isFetchingOllamaModels,
+                    aiRouterConfig = aiRouterConfig,
+                    availableRouterModels = availableRouterModels,
+                    isFetchingRouterModels = isFetchingRouterModels,
                     onRunFullCheck = onRunFullCheck,
                     onTriggerSelfHeal = onTriggerSelfHeal,
                     onSeedStarters = onSeedStarters,
@@ -246,8 +264,9 @@ fun DiagnosticsSheet(
                     onToggleOverdrive = onToggleOverdrive,
                     onToggleAutoLearn = onToggleAutoLearn,
                     onTriggerAutoUpgrade = onTriggerAutoUpgrade,
-                    onSaveOllamaConfig = onSaveOllamaConfig,
-                    onRefreshOllamaModels = onRefreshOllamaModels
+                    onLoadProviderDraft = onLoadProviderDraft,
+                    onSaveRouterConfig = onSaveRouterConfig,
+                    onRefreshRouterModels = onRefreshRouterModels
                 )
 
                 1 -> ErrorLogAndPatchTab(
@@ -261,8 +280,13 @@ fun DiagnosticsSheet(
 
                 2 -> PrivacySecurityMaxTab(
                     privacy = privacy,
+                    safeWatchSites = safeWatchSites,
+                    activePageUrl = activeGameUrl,
                     onUpdatePrivacy = onUpdatePrivacy,
-                    onWipeBrowserFootprint = onWipeBrowserFootprint
+                    onWipeBrowserFootprint = onWipeBrowserFootprint,
+                    onAddSafeWatchSite = onAddSafeWatchSite,
+                    onToggleSafeWatchSite = onToggleSafeWatchSite,
+                    onDeleteSafeWatchSite = onDeleteSafeWatchSite
                 )
 
                 3 -> AiLearningMemoryTab(
@@ -284,9 +308,9 @@ private fun HealthAndOverdriveTab(
     report: DiagnosticsReport,
     performance: PerformanceTelemetry,
     isAutoLearning: Boolean,
-    ollamaConfig: OllamaConfig,
-    availableOllamaModels: List<String>,
-    isFetchingOllamaModels: Boolean,
+    aiRouterConfig: AiRouterConfig,
+    availableRouterModels: List<String>,
+    isFetchingRouterModels: Boolean,
     onRunFullCheck: () -> Unit,
     onTriggerSelfHeal: () -> Unit,
     onSeedStarters: () -> Unit,
@@ -294,22 +318,32 @@ private fun HealthAndOverdriveTab(
     onToggleOverdrive: (Boolean) -> Unit,
     onToggleAutoLearn: (Boolean) -> Unit,
     onTriggerAutoUpgrade: () -> Unit,
-    onSaveOllamaConfig: (baseUrl: String, primaryModel: String, fastModel: String) -> Unit,
-    onRefreshOllamaModels: () -> Unit
+    onLoadProviderDraft: (AiAgentProvider) -> AiRouterConfig,
+    onSaveRouterConfig: (
+        provider: AiAgentProvider,
+        baseUrl: String,
+        primaryModel: String,
+        fastModel: String,
+        fallbackTextModel: String,
+        apiKey: String,
+        autoFallbackToLocalEngine: Boolean
+    ) -> Unit,
+    onRefreshRouterModels: (AiRouterConfig) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Ollama Local AI Engine Card
+        // Open AI Agent Router Card
         item {
-            OllamaLocalConfigCard(
-                ollamaConfig = ollamaConfig,
-                availableModels = availableOllamaModels,
-                isFetchingModels = isFetchingOllamaModels,
-                onSaveConfig = onSaveOllamaConfig,
-                onRefreshModels = onRefreshOllamaModels
+            AiAgentRouterConfigCard(
+                routerConfig = aiRouterConfig,
+                availableModels = availableRouterModels,
+                isFetchingModels = isFetchingRouterModels,
+                onLoadProviderDraft = onLoadProviderDraft,
+                onSaveConfig = onSaveRouterConfig,
+                onRefreshModels = onRefreshRouterModels
             )
         }
 
@@ -597,7 +631,7 @@ private fun ErrorLogAndPatchTab(
                                 color = ElectricCyan
                             )
                             Text(
-                                text = "Ollama Local analyzes your Error Log & page state to synthesize an instant fix.",
+                                text = "Active AI Agent Engine analyzes your Error Log & page state to synthesize an instant fix.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -729,9 +763,21 @@ private fun ErrorLogAndPatchTab(
 @Composable
 private fun PrivacySecurityMaxTab(
     privacy: PrivacySecurityConfig,
+    safeWatchSites: List<SafeWatchSite>,
+    activePageUrl: String,
     onUpdatePrivacy: ((PrivacySecurityConfig) -> PrivacySecurityConfig) -> Unit,
-    onWipeBrowserFootprint: () -> Unit
+    onWipeBrowserFootprint: () -> Unit,
+    onAddSafeWatchSite: (String, Boolean, String) -> Unit,
+    onToggleSafeWatchSite: (SafeWatchSite) -> Unit,
+    onDeleteSafeWatchSite: (SafeWatchSite) -> Unit
 ) {
+    var domainInput by remember { mutableStateOf("") }
+    var carefulWatchDefault by remember { mutableStateOf(true) }
+    val currentHost = remember(activePageUrl) { PrivacySecurityShield.extractHost(activePageUrl) }
+    val currentAlreadyAdded = remember(currentHost, safeWatchSites) {
+        currentHost.isNotBlank() && PrivacySecurityShield.findMatchingSafeWatchSite(currentHost, safeWatchSites) != null
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(16.dp),
@@ -761,7 +807,7 @@ private fun PrivacySecurityMaxTab(
                             color = CyberEmerald
                         )
                         Text(
-                            text = "Trackers & Ad Networks Blocked: ${privacy.blockedTrackersCount}",
+                            text = "Trackers Blocked: ${privacy.blockedTrackersCount} • It's OK List: ${safeWatchSites.size}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -777,10 +823,169 @@ private fun PrivacySecurityMaxTab(
             }
         }
 
+        // It's OK List (Careful Watch Websites) Manager
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                border = BorderStroke(1.5.dp, NeonAmber),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.Visibility, contentDescription = null, tint = NeonAmber)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "IT'S OK LIST (CAREFUL WATCH)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = NeonAmber
+                            )
+                            Text(
+                                text = "Allow websites to Go On even when flagged, while keeping Careful Watch active to block 3rd-party trackers & cookie leaks.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (currentHost.isNotBlank() && !currentAlreadyAdded) {
+                        OutlinedButton(
+                            onClick = {
+                                onAddSafeWatchSite(
+                                    activePageUrl,
+                                    true,
+                                    "Added from active tab • Careful Watch active"
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("privacy_add_current_site_button")
+                        ) {
+                            Icon(Icons.Default.Visibility, contentDescription = null, tint = NeonAmber, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Add Current Site ($currentHost) to It's OK List", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = domainInput,
+                        onValueChange = { domainInput = it },
+                        label = { Text("Website URL or domain (e.g. arcade-site.org)") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("safe_watch_domain_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Enable Careful Watch Shield",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Switch(
+                            checked = carefulWatchDefault,
+                            onCheckedChange = { carefulWatchDefault = it },
+                            modifier = Modifier.testTag("safe_watch_careful_default_switch")
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            onAddSafeWatchSite(domainInput, carefulWatchDefault, "")
+                            domainInput = ""
+                        },
+                        enabled = domainInput.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NeonAmber,
+                            contentColor = Color(0xFF1F1400)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("safe_watch_add_button")
+                    ) {
+                        Text("ADD WEBSITE TO IT'S OK LIST", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        if (safeWatchSites.isNotEmpty()) {
+            items(safeWatchSites, key = { it.id }) { site ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (site.carefulWatchEnabled) NeonAmber.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Visibility,
+                            contentDescription = null,
+                            tint = if (site.carefulWatchEnabled) NeonAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = site.host,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (site.carefulWatchEnabled) {
+                                    "Careful Watch ON • ${site.blockedThirdPartyCount} 3rd-party blocked"
+                                } else {
+                                    "Careful Watch PAUSED • ${site.reasonNote}"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (site.carefulWatchEnabled) NeonAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Switch(
+                            checked = site.carefulWatchEnabled,
+                            onCheckedChange = { onToggleSafeWatchSite(site) },
+                            modifier = Modifier.testTag("safe_watch_toggle_${site.host}")
+                        )
+                        IconButton(
+                            onClick = { onDeleteSafeWatchSite(site) },
+                            modifier = Modifier.testTag("safe_watch_delete_${site.host}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "Remove ${site.host} from It's OK List",
+                                tint = CrimsonAlert
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             PrivacyToggleCard(
                 title = "Tracker & Telemetry Firewall",
-                subtitle = "Intercepts and blocks ad/analytics domains inside the game browser.",
+                subtitle = "Intercepts and blocks ad/analytics domains inside the web helper.",
                 checked = privacy.trackerBlockerEnabled,
                 tag = "privacy_tracker_switch",
                 onCheckedChange = { enabled ->
@@ -792,7 +997,7 @@ private fun PrivacySecurityMaxTab(
         item {
             PrivacyToggleCard(
                 title = "HTTPS-Only Strict Upgrade",
-                subtitle = "Auto-upgrades insecure HTTP URLs to HTTPS and blocks mixed content.",
+                subtitle = "Auto-upgrades insecure HTTP URLs unless approved on the It's OK List.",
                 checked = privacy.httpsOnlyUpgrade,
                 tag = "privacy_https_switch",
                 onCheckedChange = { enabled ->
@@ -816,7 +1021,7 @@ private fun PrivacySecurityMaxTab(
         item {
             PrivacyToggleCard(
                 title = "AI Prompt Data Redaction",
-                subtitle = "Strips URL query tokens, session IDs, and emails before Ollama vision prompts.",
+                subtitle = "Strips URL query tokens, session IDs, and emails before AI router vision prompts.",
                 checked = privacy.redactAiPayloads,
                 tag = "privacy_redact_switch",
                 onCheckedChange = { enabled ->
@@ -1029,179 +1234,4 @@ private fun statusColor(status: HealthStatus): Color = when (status) {
     HealthStatus.DEGRADED -> NeonAmber
     HealthStatus.ERROR -> CrimsonAlert
     HealthStatus.CHECKING -> ElectricCyan
-}
-
-@Composable
-private fun OllamaLocalConfigCard(
-    ollamaConfig: OllamaConfig,
-    availableModels: List<String>,
-    isFetchingModels: Boolean,
-    onSaveConfig: (baseUrl: String, primaryModel: String, fastModel: String) -> Unit,
-    onRefreshModels: () -> Unit
-) {
-    var baseUrlInput by remember(ollamaConfig.baseUrl) { mutableStateOf(ollamaConfig.baseUrl) }
-    var primaryModelInput by remember(ollamaConfig.primaryModel) { mutableStateOf(ollamaConfig.primaryModel) }
-    var fastModelInput by remember(ollamaConfig.fastModel) { mutableStateOf(ollamaConfig.fastModel) }
-
-    LaunchedEffect(ollamaConfig) {
-        baseUrlInput = ollamaConfig.baseUrl
-        primaryModelInput = ollamaConfig.primaryModel
-        fastModelInput = ollamaConfig.fastModel
-    }
-
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        border = BorderStroke(1.5.dp, ElectricCyan),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.Dns, contentDescription = null, tint = ElectricCyan)
-                    Column {
-                        Text(
-                            text = "OLLAMA LOCAL AI ENGINE",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = ElectricCyan
-                        )
-                        Text(
-                            text = "100% private local vision & reasoning — zero cloud AI calls",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                FilterChip(
-                    selected = baseUrlInput == OllamaConfig.DEFAULT_EMULATOR_URL,
-                    onClick = { baseUrlInput = OllamaConfig.DEFAULT_EMULATOR_URL },
-                    label = { Text("Host 10.0.2.2", style = MaterialTheme.typography.labelSmall) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = ElectricCyan.copy(alpha = 0.2f),
-                        selectedLabelColor = ElectricCyan
-                    ),
-                    modifier = Modifier.testTag("ollama_preset_emulator")
-                )
-                FilterChip(
-                    selected = baseUrlInput == OllamaConfig.DEFAULT_LOCALHOST_URL,
-                    onClick = { baseUrlInput = OllamaConfig.DEFAULT_LOCALHOST_URL },
-                    label = { Text("Device 127.0.0.1", style = MaterialTheme.typography.labelSmall) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = CyberEmerald.copy(alpha = 0.2f),
-                        selectedLabelColor = CyberEmerald
-                    ),
-                    modifier = Modifier.testTag("ollama_preset_localhost")
-                )
-            }
-
-            OutlinedTextField(
-                value = baseUrlInput,
-                onValueChange = { baseUrlInput = it },
-                label = { Text("Ollama Server URL") },
-                placeholder = { Text("http://10.0.2.2:11434") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("ollama_url_input")
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = primaryModelInput,
-                    onValueChange = { primaryModelInput = it },
-                    label = { Text("Primary Vision Model") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("ollama_primary_model_input")
-                )
-                OutlinedTextField(
-                    value = fastModelInput,
-                    onValueChange = { fastModelInput = it },
-                    label = { Text("Overdrive Fast Model") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("ollama_fast_model_input")
-                )
-            }
-
-            if (availableModels.isNotEmpty()) {
-                Text(
-                    text = "DETECTED LOCAL MODELS (${availableModels.size}) — tap to set Primary:",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = CyberEmerald
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(availableModels) { modelName ->
-                        FilterChip(
-                            selected = primaryModelInput == modelName,
-                            onClick = { primaryModelInput = modelName },
-                            label = { Text(modelName, style = MaterialTheme.typography.labelSmall) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = CyberEmerald.copy(alpha = 0.22f),
-                                selectedLabelColor = CyberEmerald
-                            )
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        onSaveConfig(baseUrlInput, primaryModelInput, fastModelInput)
-                        onRefreshModels()
-                    },
-                    enabled = !isFetchingModels,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("ollama_scan_models_button")
-                ) {
-                    if (isFetchingModels) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text("Scan /api/tags", maxLines = 1)
-                }
-
-                Button(
-                    onClick = { onSaveConfig(baseUrlInput, primaryModelInput, fastModelInput) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ElectricCyan,
-                        contentColor = Color(0xFF070B14)
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("ollama_save_config_button")
-                ) {
-                    Text("Save & Ping", fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-            }
-        }
-    }
 }

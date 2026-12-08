@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Share
@@ -83,7 +84,8 @@ fun NeoCoreEcosystemSheet(
     onImportEcosystemEntry: (EcosystemPlaybook, Boolean) -> Unit,
     onUpvoteEcosystemEntry: (EcosystemPlaybook) -> Unit,
     onDeleteEcosystemEntry: (EcosystemPlaybook) -> Unit,
-    onImportFriendCode: (String) -> Unit
+    onImportFriendCode: (String) -> Unit,
+    onOpenIphonePort: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var pilotHandle by remember(defaultPilotHandle) { mutableStateOf(defaultPilotHandle) }
@@ -296,6 +298,17 @@ fun NeoCoreEcosystemSheet(
                                         Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text("SHARE NEO CORE APP INVITE", fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onOpenIphonePort()
+                                        },
+                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("neocore_iphone_port_button")
+                                    ) {
+                                        Icon(Icons.Default.PhoneIphone, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("CONVERT FOR APPLE iPHONE (iOS)", color = ElectricCyan, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }

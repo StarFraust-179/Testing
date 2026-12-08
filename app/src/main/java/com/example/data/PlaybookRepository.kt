@@ -7,11 +7,13 @@ import com.example.data.local.GameBookmarkEntity
 import com.example.data.local.NeoArcadeDatabase
 import com.example.data.local.PlaybookEntity
 import com.example.data.local.PlaybookRuleEntity
+import com.example.data.local.SafeWatchSiteEntity
 import com.example.model.AiLearningMemory
 import com.example.model.EcosystemPlaybook
 import com.example.model.GameBookmark
 import com.example.model.Playbook
 import com.example.model.PlaybookRule
+import com.example.model.SafeWatchSite
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -27,6 +29,7 @@ class PlaybookRepository(
     private val bookmarkDao = database.bookmarkDao()
     private val ecosystemDao = database.ecosystemPlaybookDao()
     private val memoryDao = database.aiLearningMemoryDao()
+    private val safeWatchDao = database.safeWatchSiteDao()
 
     fun observePlaybooks(userId: String): Flow<List<Playbook>> =
         playbookDao.observePlaybooks(userId).map { list -> list.map { it.toModel() } }
@@ -35,6 +38,11 @@ class PlaybookRepository(
 
     fun observeRules(userId: String, playbookId: String): Flow<List<PlaybookRule>> =
         ruleDao.observeRules(userId, playbookId).map { list -> list.map { it.toModel() } }
+
+    suspend fun getRulesGroupedByPlaybook(userId: String): Map<String, List<PlaybookRule>> =
+        ruleDao.getAllRulesForUser(userId)
+            .map { it.toModel() }
+            .groupBy { it.playbookId }
 
     fun observeBookmarks(userId: String): Flow<List<GameBookmark>> =
         bookmarkDao.observeBookmarks(userId).map { list -> list.map { it.toModel() } }
@@ -327,6 +335,54 @@ class PlaybookRepository(
         return try {
             require(memoryId.isNotBlank())
             memoryDao.deleteMemory(userId, memoryId)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // --- It's OK List (Careful Watch Websites) ---
+
+    fun observeSafeWatchSites(userId: String): Flow<List<SafeWatchSite>> =
+        safeWatchDao.observeSafeWatchSites(userId).map { list -> list.map { it.toModel() } }
+
+    suspend fun upsertSafeWatchSite(userId: String, site: SafeWatchSite): Result<String> {
+        return try {
+            val entity = SafeWatchSiteEntity.fromModel(site, userId)
+            safeWatchDao.upsertSite(entity)
+            Result.success(entity.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleCarefulWatch(userId: String, siteId: String, enabled: Boolean): Result<Unit> {
+        return try {
+            require(siteId.isNotBlank())
+            safeWatchDao.updateCarefulWatch(userId, siteId, enabled, System.currentTimeMillis())
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun incrementWatchBlockedCount(userId: String, host: String) {
+        if (host.isBlank()) return
+        runCatching {
+            safeWatchDao.incrementBlockedForHost(userId, host.lowercase(), System.currentTimeMillis())
+        }
+    }
+
+    suspend fun deleteSafeWatchSite(userId: String, siteId: String): Result<Unit> {
+        return try {
+            require(siteId.isNotBlank())
+            safeWatchDao.deleteSite(userId, siteId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

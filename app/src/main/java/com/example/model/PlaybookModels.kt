@@ -131,7 +131,7 @@ data class AutoPilotStepDecision(
     val reasoning: String,
     val boxes: List<VisionBox> = emptyList(),
     val scoreEstimate: String? = null,
-    val engineSource: String = "Ollama Local"
+    val engineSource: String = "AI Agent Router"
 )
 
 data class BrowserTab(
@@ -159,6 +159,25 @@ data class PrivacySecurityConfig(
     val lastBlockedHost: String? = null
 )
 
+data class SafeWatchSite(
+    val id: String = "",
+    val userId: String = "local_pilot",
+    val host: String = "",
+    val sampleUrl: String = "",
+    val carefulWatchEnabled: Boolean = true,
+    val reasonNote: String = "It's OK List • Careful Watch active",
+    val blockedThirdPartyCount: Long = 0L,
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+data class PendingSiteCaution(
+    val url: String,
+    val host: String,
+    val reason: String,
+    val isHttpDowngrade: Boolean = false
+)
+
 data class PerformanceTelemetry(
     val overdriveEnabled: Boolean = true,
     val tickRateHz: Float = 0f,
@@ -171,15 +190,126 @@ data class PerformanceTelemetry(
     val lastUpgradeSummary: String? = null
 )
 
-data class OllamaConfig(
-    val baseUrl: String = DEFAULT_EMULATOR_URL,
-    val primaryModel: String = "qwen2.5vl:7b",
-    val fastModel: String = "llama3.2-vision:latest",
-    val fallbackTextModel: String = "llama3.2:latest"
+enum class AiAgentProvider(
+    val displayName: String,
+    val shortLabel: String,
+    val defaultBaseUrl: String,
+    val defaultPrimaryModel: String,
+    val defaultFastModel: String,
+    val defaultFallbackModel: String,
+    val requiresApiKey: Boolean,
+    val supportsApiKey: Boolean,
+    val isOpenAiCompatible: Boolean,
+    val isLocalOnly: Boolean,
+    val description: String,
+    val curatedModels: List<String>
+) {
+    LOCAL_AUTONOMOUS(
+        displayName = "On-Device Autonomous",
+        shortLabel = "On-Device",
+        defaultBaseUrl = "local://autonomous",
+        defaultPrimaryModel = "hud-dom-reflex-v2",
+        defaultFastModel = "hud-dom-reflex-v2",
+        defaultFallbackModel = "hud-dom-reflex-v2",
+        requiresApiKey = false,
+        supportsApiKey = false,
+        isOpenAiCompatible = false,
+        isLocalOnly = true,
+        description = "Zero-network DOM, inline script & rule heuristic engine — instant offline execution.",
+        curatedModels = listOf("hud-dom-reflex-v2")
+    ),
+    OLLAMA_LOCAL(
+        displayName = "Local Ollama / Self-Hosted",
+        shortLabel = "Ollama",
+        defaultBaseUrl = "http://10.0.2.2:11434",
+        defaultPrimaryModel = "qwen2.5vl:7b",
+        defaultFastModel = "llama3.2-vision:latest",
+        defaultFallbackModel = "llama3.2:latest",
+        requiresApiKey = false,
+        supportsApiKey = true,
+        isOpenAiCompatible = false,
+        isLocalOnly = true,
+        description = "Local or self-hosted Ollama server via /api/chat (optional bearer token).",
+        curatedModels = listOf(
+            "qwen2.5vl:7b",
+            "llama3.2-vision:latest",
+            "qwen3:8b",
+            "llama3.2:latest",
+            "deepseek-r1:8b"
+        )
+    ),
+    OPENROUTER(
+        displayName = "OpenRouter (Open-Weights)",
+        shortLabel = "OpenRouter",
+        defaultBaseUrl = "https://openrouter.ai/api/v1",
+        defaultPrimaryModel = "qwen/qwen2.5-vl-72b-instruct",
+        defaultFastModel = "meta-llama/llama-3.3-70b-instruct:free",
+        defaultFallbackModel = "mistralai/mistral-small-3.1-24b-instruct:free",
+        requiresApiKey = true,
+        supportsApiKey = true,
+        isOpenAiCompatible = true,
+        isLocalOnly = false,
+        description = "OpenRouter open-weights models (Qwen, Llama, Mistral, DeepSeek) with direct unfiltered JSON routing.",
+        curatedModels = listOf(
+            "qwen/qwen2.5-vl-72b-instruct",
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "mistralai/mistral-small-3.1-24b-instruct:free",
+            "deepseek/deepseek-chat-v3-0324:free",
+            "qwen/qwen3-32b:free"
+        )
+    ),
+    GROQ(
+        displayName = "Groq (Open-Weights LPU)",
+        shortLabel = "Groq",
+        defaultBaseUrl = "https://api.groq.com/openai/v1",
+        defaultPrimaryModel = "meta-llama/llama-4-scout-17b-16e-instruct",
+        defaultFastModel = "llama-3.3-70b-versatile",
+        defaultFallbackModel = "llama-3.1-8b-instant",
+        requiresApiKey = true,
+        supportsApiKey = true,
+        isOpenAiCompatible = true,
+        isLocalOnly = false,
+        description = "Ultra-low latency Groq LPU inference for open-weights Llama & Qwen models.",
+        curatedModels = listOf(
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "qwen/qwen3-32b"
+        )
+    ),
+    CUSTOM_OPENAI(
+        displayName = "Custom OpenAI-Compatible",
+        shortLabel = "Custom",
+        defaultBaseUrl = "http://127.0.0.1:8080/v1",
+        defaultPrimaryModel = "local-model",
+        defaultFastModel = "local-model",
+        defaultFallbackModel = "local-model",
+        requiresApiKey = false,
+        supportsApiKey = true,
+        isOpenAiCompatible = true,
+        isLocalOnly = false,
+        description = "Any OpenAI /v1/chat/completions compatible endpoint (LM Studio, vLLM, llama.cpp, KoboldCpp, Together).",
+        curatedModels = listOf("local-model")
+    );
+
+    companion object {
+        fun fromRaw(raw: String?): AiAgentProvider =
+            entries.firstOrNull { it.name == raw } ?: OLLAMA_LOCAL
+    }
+}
+
+data class AiRouterConfig(
+    val provider: AiAgentProvider = AiAgentProvider.OLLAMA_LOCAL,
+    val baseUrl: String = AiAgentProvider.OLLAMA_LOCAL.defaultBaseUrl,
+    val primaryModel: String = AiAgentProvider.OLLAMA_LOCAL.defaultPrimaryModel,
+    val fastModel: String = AiAgentProvider.OLLAMA_LOCAL.defaultFastModel,
+    val fallbackTextModel: String = AiAgentProvider.OLLAMA_LOCAL.defaultFallbackModel,
+    val apiKey: String = "",
+    val autoFallbackToLocalEngine: Boolean = true
 ) {
     companion object {
-        const val DEFAULT_EMULATOR_URL = "http://10.0.2.2:11434"
-        const val DEFAULT_LOCALHOST_URL = "http://127.0.0.1:11434"
+        const val OLLAMA_EMULATOR_URL = "http://10.0.2.2:11434"
+        const val OLLAMA_LOCALHOST_URL = "http://127.0.0.1:11434"
     }
 }
 

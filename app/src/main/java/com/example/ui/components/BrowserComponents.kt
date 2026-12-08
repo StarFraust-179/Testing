@@ -37,17 +37,20 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
@@ -81,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.browser.WebBrowserCatalog
 import com.example.diagnostics.HealthStatus
+import com.example.model.AiRouterConfig
 import com.example.model.AutoPilotSpeed
 import com.example.model.BuiltInGameTitle
 import com.example.model.GameBookmark
@@ -88,6 +92,7 @@ import com.example.model.OverlayerMode
 import com.example.model.PerformanceTelemetry
 import com.example.model.Playbook
 import com.example.model.PrivacySecurityConfig
+import com.example.model.SafeWatchSite
 import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.CyberEmerald
 import com.example.ui.theme.ElectricCyan
@@ -103,6 +108,7 @@ fun BrowserOmniboxBar(
     canGoForward: Boolean,
     isHomePage: Boolean,
     healthStatus: HealthStatus,
+    activeSafeWatchSite: SafeWatchSite?,
     onAddressChange: (String) -> Unit,
     onSubmitUrl: (String) -> Unit,
     onGoBack: () -> Unit,
@@ -111,9 +117,10 @@ fun BrowserOmniboxBar(
     onGoHome: () -> Unit,
     onOpenTabs: () -> Unit,
     onBookmarkPage: () -> Unit,
+    onOpenSafeWatchForPage: () -> Unit,
     onOpenNeoCore: () -> Unit,
     onOpenDiagnostics: () -> Unit,
-    onOpenProfile: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
     Surface(
@@ -181,16 +188,47 @@ fun BrowserOmniboxBar(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 10.dp),
+                            .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (addressText.startsWith("https://")) Icons.Default.Lock else Icons.Default.Public,
-                            contentDescription = null,
-                            tint = if (addressText.startsWith("https://")) CyberEmerald else ElectricCyan,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
+                        val iconTint = when {
+                            activeSafeWatchSite?.carefulWatchEnabled == true -> NeonAmber
+                            activeSafeWatchSite != null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            addressText.startsWith("https://") -> CyberEmerald
+                            else -> ElectricCyan
+                        }
+                        val statusIcon = when {
+                            activeSafeWatchSite != null -> Icons.Default.Visibility
+                            addressText.startsWith("https://") -> Icons.Default.Lock
+                            else -> Icons.Default.Public
+                        }
+                        if (!isHomePage) {
+                            IconButton(
+                                onClick = onOpenSafeWatchForPage,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .testTag("omnibox_safe_watch_button")
+                            ) {
+                                Icon(
+                                    imageVector = statusIcon,
+                                    contentDescription = if (activeSafeWatchSite != null) {
+                                        "Careful Watch active — manage It's OK List"
+                                    } else {
+                                        "Add website to It's OK List"
+                                    },
+                                    tint = iconTint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = statusIcon,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
                         BasicTextField(
                             value = addressText,
                             onValueChange = onAddressChange,
@@ -292,13 +330,13 @@ fun BrowserOmniboxBar(
                 }
 
                 IconButton(
-                    onClick = onOpenProfile,
-                    modifier = Modifier.size(34.dp).testTag("profile_button")
+                    onClick = onOpenSettings,
+                    modifier = Modifier.size(34.dp).testTag("browser_settings_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AccountCircle,
-                        contentDescription = "Account and sign out",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings and AI Agent Engine",
+                        tint = ElectricCyan,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -565,6 +603,7 @@ fun ArcadeHubContent(
     playbooks: List<Playbook>,
     privacy: PrivacySecurityConfig,
     performance: PerformanceTelemetry,
+    aiRouterConfig: AiRouterConfig,
     memoryCount: Int,
     onOpenGame: (BuiltInGameTitle) -> Unit,
     onOpenUrl: (String, String) -> Unit,
@@ -572,7 +611,9 @@ fun ArcadeHubContent(
     onSelectPlaybookAndLaunch: (Playbook) -> Unit,
     onOpenNeoCore: () -> Unit,
     onOpenPrivacyMax: () -> Unit,
-    onOpenAiMemory: () -> Unit
+    onOpenAiMemory: () -> Unit,
+    onOpenAiAgentSettings: () -> Unit,
+    onOpenIphonePort: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -701,6 +742,100 @@ fun ArcadeHubContent(
                             maxLines = 1
                         )
                     }
+                }
+            }
+        }
+
+        // Open AI Agent Router Quick Entry (Settings -> AI Agent Engine)
+        item {
+            Card(
+                onClick = onOpenAiAgentSettings,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hub_ai_engine_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Dns,
+                        contentDescription = null,
+                        tint = ElectricCyan,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "AI AGENT ENGINE: ${aiRouterConfig.provider.displayName.uppercase()}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ElectricCyan,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${aiRouterConfig.primaryModel} • Settings → AI Agent Engine",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Configure AI Agent Engine",
+                        tint = NeonAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // Apple iPhone (iOS) Port Converter Quick Entry
+        item {
+            Card(
+                onClick = onOpenIphonePort,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, ElectricViolet.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hub_iphone_port_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PhoneIphone,
+                        contentDescription = null,
+                        tint = ElectricViolet,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "APPLE iPHONE PORT (iOS 17+)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ElectricViolet,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Convert to Safari iPhone Web App (.html) or SwiftUI Xcode Bundle (.zip)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Convert app for Apple iPhone",
+                        tint = ElectricCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }

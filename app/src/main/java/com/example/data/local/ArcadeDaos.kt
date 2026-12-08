@@ -70,6 +70,9 @@ interface PlaybookRuleDao {
     @Query("SELECT * FROM playbook_rules WHERE userId = :userId AND playbookId = :playbookId ORDER BY priority DESC")
     fun observeRules(userId: String, playbookId: String): Flow<List<PlaybookRuleEntity>>
 
+    @Query("SELECT * FROM playbook_rules WHERE userId = :userId ORDER BY priority DESC")
+    suspend fun getAllRulesForUser(userId: String): List<PlaybookRuleEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRules(rules: List<PlaybookRuleEntity>)
 
@@ -129,4 +132,22 @@ interface AiLearningMemoryDao {
 
     @Query("DELETE FROM ai_learning_memories WHERE id = :memoryId AND userId = :userId")
     suspend fun deleteMemory(userId: String, memoryId: String)
+}
+
+@Dao
+interface SafeWatchSiteDao {
+    @Query("SELECT * FROM safe_watch_sites WHERE userId = :userId ORDER BY updatedAtMs DESC")
+    fun observeSafeWatchSites(userId: String): Flow<List<SafeWatchSiteEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSite(site: SafeWatchSiteEntity)
+
+    @Query("UPDATE safe_watch_sites SET carefulWatchEnabled = :carefulWatch, updatedAtMs = :updatedAtMs WHERE id = :siteId AND userId = :userId")
+    suspend fun updateCarefulWatch(userId: String, siteId: String, carefulWatch: Boolean, updatedAtMs: Long)
+
+    @Query("UPDATE safe_watch_sites SET blockedThirdPartyCount = blockedThirdPartyCount + 1, updatedAtMs = :updatedAtMs WHERE host = :host AND userId = :userId")
+    suspend fun incrementBlockedForHost(userId: String, host: String, updatedAtMs: Long)
+
+    @Query("DELETE FROM safe_watch_sites WHERE id = :siteId AND userId = :userId")
+    suspend fun deleteSite(userId: String, siteId: String)
 }

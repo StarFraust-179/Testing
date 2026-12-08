@@ -12,6 +12,7 @@ import com.example.model.Playbook
 import com.example.model.PlaybookRule
 import com.example.model.PlaybookSourceMode
 import com.example.model.RuleActionType
+import com.example.model.SafeWatchSite
 import java.util.UUID
 
 @Entity(tableName = "playbooks")
@@ -276,6 +277,49 @@ data class AiLearningMemoryEntity(
                 reinforcedCount = memory.reinforcedCount.coerceIn(1L, 10_000L),
                 pinned = memory.pinned,
                 createdAtMs = memory.createdAtMs.takeIf { it > 0L } ?: now,
+                updatedAtMs = now
+            )
+        }
+    }
+}
+
+@Entity(tableName = "safe_watch_sites")
+data class SafeWatchSiteEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val host: String,
+    val sampleUrl: String,
+    val carefulWatchEnabled: Boolean,
+    val reasonNote: String,
+    val blockedThirdPartyCount: Long,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+) {
+    fun toModel(): SafeWatchSite = SafeWatchSite(
+        id = id,
+        userId = userId,
+        host = host,
+        sampleUrl = sampleUrl,
+        carefulWatchEnabled = carefulWatchEnabled,
+        reasonNote = reasonNote,
+        blockedThirdPartyCount = blockedThirdPartyCount,
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs
+    )
+
+    companion object {
+        fun fromModel(site: SafeWatchSite, ownerUid: String): SafeWatchSiteEntity {
+            val now = System.currentTimeMillis()
+            val cleanHost = site.host.trim().lowercase().take(200).ifEmpty { "unknown" }
+            return SafeWatchSiteEntity(
+                id = site.id.ifBlank { cleanHost },
+                userId = ownerUid,
+                host = cleanHost,
+                sampleUrl = site.sampleUrl.trim().take(400),
+                carefulWatchEnabled = site.carefulWatchEnabled,
+                reasonNote = site.reasonNote.trim().take(200).ifEmpty { "It's OK List • Careful Watch active" },
+                blockedThirdPartyCount = site.blockedThirdPartyCount.coerceAtLeast(0L),
+                createdAtMs = site.createdAtMs.takeIf { it > 0L } ?: now,
                 updatedAtMs = now
             )
         }

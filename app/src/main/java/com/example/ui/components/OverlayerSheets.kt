@@ -352,7 +352,7 @@ fun UnderCodeScanSheet(
                     ) {
                         CircularProgressIndicator(color = ElectricCyan)
                         Text(
-                            text = "Reading DOM, inline scripts, canvas & visual frame with Ollama Local...",
+                            text = "Reading DOM, inline scripts, canvas & visual frame with AI Agent Engine...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -114,7 +114,7 @@ fun AiLearningMemoryTab(
                             color = ElectricViolet
                         )
                         Text(
-                            text = "${allMemories.size} Persistent Insights • ${allMemories.count { it.pinned }} Pinned • Recalled automatically by Ollama Local Auto-Pilot",
+                            text = "${allMemories.size} Persistent Insights • ${allMemories.count { it.pinned }} Pinned • Recalled automatically by AI Agent Engine",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

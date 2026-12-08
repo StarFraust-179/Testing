@@ -92,7 +92,7 @@ class DiagnosticsEngine(
                     title = "Network Connectivity",
                     subsystem = DiagnosticSubsystem.NETWORK,
                     status = HealthStatus.HEALTHY,
-                    detail = "Online ($transport) — local Ollama & open web reachable",
+                    detail = "Online ($transport) — AI Agent Router & open web reachable",
                     latencyMs = elapsed
                 )
             } else {
@@ -101,7 +101,7 @@ class DiagnosticsEngine(
                     title = "Network Connectivity",
                     subsystem = DiagnosticSubsystem.NETWORK,
                     status = HealthStatus.DEGRADED,
-                    detail = "Offline — local Arcade Hub & Room Vault work offline",
+                    detail = "Offline — On-Device Autonomous engine & Room Vault active",
                     latencyMs = elapsed
                 )
             }
@@ -122,7 +122,7 @@ class DiagnosticsEngine(
             title = "Sovereign Isolation",
             subsystem = DiagnosticSubsystem.SOVEREIGNTY,
             status = HealthStatus.HEALTHY,
-            detail = "Browser Helper (User Aid) • 100% On-Device — zero Google, Microsoft, or cloud telemetry"
+            detail = "Browser Helper (User Aid) • Zero App Check, Google/Microsoft SDKs, or cloud content filters"
         )
     }
 
@@ -156,29 +156,34 @@ class DiagnosticsEngine(
 
     suspend fun checkAiLogicProbe(): ProbeResult {
         val start = System.currentTimeMillis()
-        val baseUrl = aiEngine.config.value.baseUrl
+        val cfg = aiEngine.config.value
         return try {
-            val reply = aiEngine.pingHealth()
+            val reply = aiEngine.pingHealth(cfg)
             val elapsed = System.currentTimeMillis() - start
-            val isMissingModels = reply.contains("0 models pulled")
+            val isMissingModels = reply.contains("0 models")
             ProbeResult(
                 id = "ai_logic",
-                title = "Ollama Local AI Engine",
+                title = "AI Agent Engine (${cfg.provider.shortLabel})",
                 subsystem = DiagnosticSubsystem.AI_LOGIC,
                 status = if (isMissingModels) HealthStatus.DEGRADED else HealthStatus.HEALTHY,
-                detail = "$reply • $baseUrl",
+                detail = "$reply • ${cfg.primaryModel}",
                 latencyMs = elapsed
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("Diagnostics", "Ollama Local probe failed", e)
+            Log.w("Diagnostics", "AI Agent Router probe failed", e)
+            val fallbackHint = if (cfg.autoFallbackToLocalEngine) {
+                " (On-Device Autonomous fallback ready)"
+            } else {
+                ""
+            }
             ProbeResult(
                 id = "ai_logic",
-                title = "Ollama Local AI Engine",
+                title = "AI Agent Engine (${cfg.provider.shortLabel})",
                 subsystem = DiagnosticSubsystem.AI_LOGIC,
-                status = HealthStatus.ERROR,
-                detail = e.localizedMessage ?: "Ollama unreachable at $baseUrl",
+                status = if (cfg.autoFallbackToLocalEngine) HealthStatus.DEGRADED else HealthStatus.ERROR,
+                detail = "${e.localizedMessage ?: "Endpoint unreachable at ${cfg.baseUrl}"}$fallbackHint",
                 latencyMs = System.currentTimeMillis() - start
             )
         }
