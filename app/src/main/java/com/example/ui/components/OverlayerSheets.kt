@@ -722,7 +722,7 @@ fun ProfileDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "100% On-Device Sovereign Mode — Zero Google, Microsoft, or Cloud accounts.",
+                    text = "Browser Helper • User Aid (100% Sovereign On-Device — Zero Google, Microsoft, or Cloud accounts).",
                     style = MaterialTheme.typography.bodySmall,
                     color = CyberEmerald
                 )

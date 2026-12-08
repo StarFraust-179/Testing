@@ -122,7 +122,7 @@ class DiagnosticsEngine(
             title = "Sovereign Isolation",
             subsystem = DiagnosticSubsystem.SOVEREIGNTY,
             status = HealthStatus.HEALTHY,
-            detail = "100% On-Device — zero Google, Microsoft, or cloud telemetry"
+            detail = "Browser Helper (User Aid) • 100% On-Device — zero Google, Microsoft, or cloud telemetry"
         )
     }
 
@@ -201,26 +201,26 @@ class DiagnosticsEngine(
         when {
             missingAssets.isNotEmpty() -> ProbeResult(
                 id = "webview",
-                title = "Browser & Game Assets",
+                title = "Browser & Helper Sandboxes",
                 subsystem = DiagnosticSubsystem.WEBVIEW,
                 status = HealthStatus.ERROR,
-                detail = "Missing bundled assets: ${missingAssets.joinToString()}",
+                detail = "Missing local helper sandbox assets: ${missingAssets.joinToString()}",
                 latencyMs = elapsed
             )
             lastWebError != null -> ProbeResult(
                 id = "webview",
-                title = "Browser & Game Assets",
+                title = "Browser & Helper Sandboxes",
                 subsystem = DiagnosticSubsystem.WEBVIEW,
                 status = HealthStatus.DEGRADED,
-                detail = "Last page error: $lastWebError (4/4 arcade bundles OK)",
+                detail = "Last page error: $lastWebError (4/4 helper sandboxes OK)",
                 latencyMs = elapsed
             )
             else -> ProbeResult(
                 id = "webview",
-                title = "Browser & Game Assets",
+                title = "Browser & Helper Sandboxes",
                 subsystem = DiagnosticSubsystem.WEBVIEW,
                 status = HealthStatus.HEALTHY,
-                detail = if (webViewReady) "WebView active • 4/4 arcade bundles verified" else "WebView standby • 4/4 arcade bundles verified",
+                detail = if (webViewReady) "WebView active • 4/4 helper sandboxes verified" else "WebView standby • 4/4 helper sandboxes verified",
                 latencyMs = elapsed
             )
         }

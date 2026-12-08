@@ -1,6 +1,6 @@
 {
   "name": "The Neo Arcade Duo-Player",
-  "description": "Web page game overlayer and autonomous AI Duo-Player helper with AI Learning Memory, under-code scanning, teach mode, overdrive auto-pilot, privacy shield, and Neo Core sharing",
+  "description": "Browser Helper and User Aid overlayer with autonomous AI Duo-Player, AI Learning Memory, under-code DOM scanning, teach mode, privacy shield, and Neo Core P2P sharing",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

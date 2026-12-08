@@ -620,18 +620,18 @@ fun ArcadeHubContent(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "THE NEO ARCADE DUO-PLAYER",
+                            text = "BROWSER HELPER • USER AID",
                             style = MaterialTheme.typography.labelLarge,
                             color = ElectricCyan
                         )
                     }
                     Text(
-                        text = "Scan Code or Teach Rules.\nWatch AI Overdrive Play.",
+                        text = "Scan Web Pages or Teach Rules.\nLet Your AI Helper Assist Live.",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "AI Learning Memory ($memoryCount) • Privacy Max • Neo Core EcoSystem.",
+                        text = "AI Learning Memory ($memoryCount) • Privacy Max • Neo Core Share.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -707,7 +707,7 @@ fun ArcadeHubContent(
 
         item {
             Text(
-                text = "PLAYABLE WEB ARCADE",
+                text = "HELPER TESTBED PAGES (LOCAL SANDBOXES)",
                 style = MaterialTheme.typography.labelLarge,
                 color = ElectricCyan
             )
@@ -780,7 +780,7 @@ fun ArcadeHubContent(
 
         item {
             Text(
-                text = "QUICK WEB GAME SITES",
+                text = "QUICK WEB DESTINATIONS",
                 style = MaterialTheme.typography.labelLarge,
                 color = NeonAmber
             )
@@ -809,7 +809,7 @@ fun ArcadeHubContent(
         if (playbooks.isNotEmpty()) {
             item {
                 Text(
-                    text = "RECENT AI PLAYBOOKS (${playbooks.size})",
+                    text = "SAVED HELPER PLAYBOOKS (${playbooks.size})",
                     style = MaterialTheme.typography.labelLarge,
                     color = CyberEmerald
                 )
