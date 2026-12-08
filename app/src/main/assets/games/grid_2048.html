@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Cyber Grid 2048</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background: #070b14;
+    color: #eaf2ff;
+    font-family: system-ui, -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 12px;
+    gap: 10px;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #0f172a;
+    border: 1px solid #2b3b5e;
+    border-radius: 12px;
+    padding: 10px 14px;
+  }
+  .badge { font-weight: 800; color: #00e5ff; font-size: 16px; }
+  .meta { font-size: 13px; color: #ffb300; font-weight: 700; }
+  #how-to-play {
+    font-size: 11px;
+    color: #94a8ce;
+    text-align: center;
+  }
+  .board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    background: #111a2e;
+    border: 1.5px solid #2b3b5e;
+    border-radius: 16px;
+    padding: 10px;
+    aspect-ratio: 1 / 1;
+    width: 100%;
+    max-width: 380px;
+    margin: 0 auto;
+  }
+  .cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    font-weight: 800;
+    font-size: 20px;
+    background: #1a2540;
+    color: #eaf2ff;
+    transition: transform 0.1s;
+  }
+  .v2 { background: #16304d; color: #7dd3fc; }
+  .v4 { background: #194266; color: #00e5ff; }
+  .v8 { background: #2d265e; color: #c4b5fd; }
+  .v16 { background: #462369; color: #e879f9; }
+  .v32 { background: #61204c; color: #fb7185; }
+  .v64 { background: #732d12; color: #fbbf24; }
+  .v128 { background: #52470b; color: #fde047; }
+  .v256 { background: #0f5132; color: #4ade80; }
+  .v512 { background: #0d6e4c; color: #00e676; }
+  .v1024, .v2048 { background: #ffb300; color: #070b14; }
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    max-width: 320px;
+    width: 100%;
+    margin: auto auto 0;
+  }
+  button {
+    padding: 13px 8px;
+    border-radius: 12px;
+    border: 1px solid #00e5ff80;
+    background: #0f172a;
+    color: #eaf2ff;
+    font-weight: 700;
+    font-size: 13px;
+  }
+  button:active { background: #00e5ff33; }
+  #btn-reset { border-color: #ffb30080; color: #ffb300; }
+</style>
+</head>
+<body>
+<header>
+  <div class="badge">CYBER 2048</div>
+  <div class="meta">SCORE: <span id="score">0</span></div>
+  <div class="meta">MAX: <span id="maxTile">2</span></div>
+</header>
+<div id="how-to-play">
+  How to Play &amp; Win: Slide matching numbered tiles together using Swipe, Arrow Keys, or the D-Pad buttons below to merge tiles up to 2048!
+</div>
+<div class="board" id="board"></div>
+<div class="dpad">
+  <div></div>
+  <button id="btn-up" data-dir="up">▲ UP</button>
+  <button id="btn-reset">RESET</button>
+  <button id="btn-left" data-dir="left">◀ LEFT</button>
+  <button id="btn-down" data-dir="down">▼ DOWN</button>
+  <button id="btn-right" data-dir="right">RIGHT ▶</button>
+</div>
+<script>
+  let grid = [];
+  let score = 0;
+
+  function initGame() {
+    grid = [
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0],
+      [0,0,0,0]
+    ];
+    score = 0;
+    spawnTile();
+    spawnTile();
+    render();
+  }
+
+  function spawnTile() {
+    const empty = [];
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        if (grid[r][c] === 0) empty.push([r, c]);
+      }
+    }
+    if (!empty.length) return;
+    const [r, c] = empty[Math.floor(Math.random() * empty.length)];
+    grid[r][c] = Math.random() < 0.85 ? 2 : 4;
+  }
+
+  function slideRow(row) {
+    const filtered = row.filter(v => v !== 0);
+    const out = [];
+    for (let i = 0; i < filtered.length; i++) {
+      if (filtered[i] === filtered[i + 1]) {
+        const merged = filtered[i] * 2;
+        score += merged;
+        out.push(merged);
+        i++;
+      } else {
+        out.push(filtered[i]);
+      }
+    }
+    while (out.length < 4) out.push(0);
+    return out;
+  }
+
+  function move(dir) {
+    const before = JSON.stringify(grid);
+    if (dir === 'left') {
+      grid = grid.map(r => slideRow(r));
+    } else if (dir === 'right') {
+      grid = grid.map(r => slideRow([...r].reverse()).reverse());
+    } else if (dir === 'up') {
+      for (let c = 0; c < 4; c++) {
+        const col = slideRow([grid[0][c], grid[1][c], grid[2][c], grid[3][c]]);
+        for (let r = 0; r < 4; r++) grid[r][c] = col[r];
+      }
+    } else if (dir === 'down') {
+      for (let c = 0; c < 4; c++) {
+        const col = slideRow([grid[3][c], grid[2][c], grid[1][c], grid[0][c]]).reverse();
+        for (let r = 0; r < 4; r++) grid[r][c] = col[r];
+      }
+    }
+    if (JSON.stringify(grid) !== before) {
+      spawnTile();
+      render();
+    }
+  }
+
+  function render() {
+    const board = document.getElementById('board');
+    board.innerHTML = '';
+    let maxTile = 0;
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        const val = grid[r][c];
+        if (val > maxTile) maxTile = val;
+        const cell = document.createElement('div');
+        cell.className = 'cell' + (val ? ' v' + Math.min(val, 2048) : '');
+        cell.textContent = val ? val : '';
+        board.appendChild(cell);
+      }
+    }
+    document.getElementById('score').textContent = score;
+    document.getElementById('maxTile').textContent = maxTile;
+    window.__GAME_TELEMETRY__ = {
+      game: 'Cyber Grid 2048',
+      score,
+      maxTile,
+      board: grid
+    };
+  }
+
+  document.getElementById('btn-up').addEventListener('click', () => move('up'));
+  document.getElementById('btn-down').addEventListener('click', () => move('down'));
+  document.getElementById('btn-left').addEventListener('click', () => move('left'));
+  document.getElementById('btn-right').addEventListener('click', () => move('right'));
+  document.getElementById('btn-reset').addEventListener('click', initGame);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp') move('up');
+    if (e.key === 'ArrowDown') move('down');
+    if (e.key === 'ArrowLeft') move('left');
+    if (e.key === 'ArrowRight') move('right');
+  });
+
+  let startX = 0, startY = 0;
+  const boardEl = document.getElementById('board');
+  boardEl.addEventListener('pointerdown', (e) => { startX = e.clientX; startY = e.clientY; });
+  boardEl.addEventListener('pointerup', (e) => {
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (Math.abs(dx) < 20 && Math.abs(dy) < 20) return;
+    if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 'right' : 'left');
+    else move(dy > 0 ? 'down' : 'up');
+  });
+
+  initGame();
+</script>
+</body>
+</html>

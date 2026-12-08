@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Starfighter Dodge</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background: #060913;
+    color: #eaf2ff;
+    font-family: system-ui, -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: #0f172a;
+    border-bottom: 1px solid #2b3b5e;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .cyan { color: #00e5ff; }
+  .amber { color: #ffb300; }
+  #how-to-play {
+    font-size: 11px;
+    color: #94a8ce;
+    text-align: center;
+    padding: 4px 8px;
+  }
+  #wrap {
+    flex: 1;
+    padding: 8px;
+    display: flex;
+    justify-content: center;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    max-width: 460px;
+    border-radius: 14px;
+    border: 1.5px solid #9c6bff66;
+    background: radial-gradient(circle at center, #0e1730 0%, #050810 100%);
+  }
+  .lanes {
+    display: flex;
+    gap: 8px;
+    padding: 10px 14px 14px;
+    background: #0f172a;
+    border-top: 1px solid #2b3b5e;
+  }
+  button {
+    flex: 1;
+    padding: 14px 8px;
+    border-radius: 12px;
+    border: 1px solid #00e5ff80;
+    background: #16213d;
+    color: #eaf2ff;
+    font-weight: 700;
+    font-size: 13px;
+  }
+  button:active { background: #00e5ff33; }
+</style>
+</head>
+<body>
+<header>
+  <div>STARFIGHTER DODGE</div>
+  <div>SCORE: <span id="score" class="cyan">0</span></div>
+  <div>SHIELD: <span id="shield" class="amber">3</span></div>
+</header>
+<div id="how-to-play">
+  How to Play &amp; Win: Switch between 3 lanes (LEFT / CENTER / RIGHT buttons or Arrow keys) to dodge crimson meteors and collect golden energy cores!
+</div>
+<div id="wrap">
+  <canvas id="spaceCanvas" width="360" height="440"></canvas>
+</div>
+<div class="lanes">
+  <button id="lane-0">◀ LANE 1</button>
+  <button id="lane-1">▲ LANE 2</button>
+  <button id="lane-2">LANE 3 ▶</button>
+</div>
+<script>
+  const canvas = document.getElementById('spaceCanvas');
+  const ctx = canvas.getContext('2d');
+  const laneX = [60, 180, 300];
+  let shipLane = 1;
+  let score = 0;
+  let shield = 3;
+  let entities = [];
+  let frame = 0;
+
+  function setLane(l) {
+    shipLane = Math.max(0, Math.min(2, l));
+  }
+  document.getElementById('lane-0').addEventListener('click', () => setLane(0));
+  document.getElementById('lane-1').addEventListener('click', () => setLane(1));
+  document.getElementById('lane-2').addEventListener('click', () => setLane(2));
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / rect.width;
+    if (ratio < 0.34) setLane(0);
+    else if (ratio < 0.67) setLane(1);
+    else setLane(2);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') setLane(shipLane - 1);
+    if (e.key === 'ArrowRight') setLane(shipLane + 1);
+  });
+
+  function resetGame() {
+    score = 0;
+    shield = 3;
+    shipLane = 1;
+    entities = [];
+  }
+
+  function loop() {
+    frame++;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Draw 3 lane dividers
+    ctx.strokeStyle = 'rgba(156, 107, 255, 0.22)';
+    ctx.setLineDash([8, 8]);
+    [120, 240].forEach(x => {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    if (frame % 36 === 0) {
+      const lane = Math.floor(Math.random() * 3);
+      const isCore = Math.random() < 0.38;
+      entities.push({
+        lane,
+        y: -20,
+        speed: 3.1 + Math.min(2.2, score / 1500),
+        type: isCore ? 'core' : 'meteor'
+      });
+    }
+
+    for (let i = entities.length - 1; i >= 0; i--) {
+      const ent = entities[i];
+      ent.y += ent.speed;
+      const ex = laneX[ent.lane];
+      if (ent.type === 'core') {
+        ctx.fillStyle = '#ffb300';
+        ctx.beginPath();
+        ctx.arc(ex, ent.y, 13, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#ff4d6d';
+        ctx.beginPath();
+        ctx.arc(ex, ent.y, 17, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (ent.y > 350 && ent.y < 405 && ent.lane === shipLane) {
+        if (ent.type === 'core') score += 150;
+        else {
+          shield--;
+          if (shield <= 0) resetGame();
+        }
+        entities.splice(i, 1);
+      } else if (ent.y > canvas.height + 25) {
+        if (ent.type === 'meteor') score += 20;
+        entities.splice(i, 1);
+      }
+    }
+
+    // Draw starfighter
+    const sx = laneX[shipLane];
+    ctx.fillStyle = '#00e5ff';
+    ctx.beginPath();
+    ctx.moveTo(sx, 360);
+    ctx.lineTo(sx - 20, 404);
+    ctx.lineTo(sx + 20, 404);
+    ctx.closePath();
+    ctx.fill();
+
+    document.getElementById('score').textContent = score;
+    document.getElementById('shield').textContent = shield;
+
+    const nearestPerLane = [0, 1, 2].map(l => {
+      const upcoming = entities.filter(e => e.lane === l && e.y < 385).sort((a, b) => b.y - a.y)[0];
+      return upcoming ? { lane: l, type: upcoming.type, yNorm: Number((upcoming.y / canvas.height).toFixed(2)) } : { lane: l, type: 'clear', yNorm: 0 };
+    });
+
+    window.__GAME_TELEMETRY__ = {
+      game: 'Starfighter Dodge',
+      score,
+      shield,
+      shipLane,
+      lanes: nearestPerLane
+    };
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+</script>
+</body>
+</html>
